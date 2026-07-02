@@ -68,3 +68,48 @@ def test_edge_telegram_converts_to_opus_voice(tmp_path, monkeypatch):
     assert result["voice_compatible"] is True
     assert result["media_tag"] == f"[[audio_as_voice]]\nMEDIA:{opus}"
     convert.assert_called_once_with(str(out))
+
+
+# ===========================================================================
+# Matrix native Opus (no ffmpeg conversion needed for ElevenLabs/OpenAI)
+# ===========================================================================
+
+def _write_elevenlabs_output(_text: str, output_path: str, _tts_config: dict) -> str:
+    # Simulate ElevenLabs writing the format that matches the extension
+    fmt = "opus" if output_path.endswith(".ogg") else "mp3"
+    Path(output_path).write_bytes(fmt.encode())
+    return output_path
+
+
+def test_matrix_elevenlabs_uses_native_opus(tmp_path, monkeypatch):
+    """Matrix + ElevenLabs should produce .ogg natively (no ffmpeg)."""
+    out = tmp_path / "speech.ogg"
+
+    monkeypatch.setenv("HERMES_SESSION_PLATFORM", "matrix")
+    monkeypatch.setattr(tts_tool, "_load_tts_config", lambda: {"provider": "elevenlabs"})
+    monkeypatch.setattr(tts_tool, "_import_elevenlabs", lambda: object())
+    monkeypatch.setattr(tts_tool, "_generate_elevenlabs", _write_elevenlabs_output)
+
+    result = json.loads(tts_tool.text_to_speech_tool("hello", output_path=str(out)))
+
+    assert result["success"] is True
+    assert result["file_path"] == str(out)
+    assert result["voice_compatible"] is True
+    assert "audio_as_voice" in result["media_tag"]
+
+
+def test_matrix_openai_uses_native_opus(tmp_path, monkeypatch):
+    """Matrix + OpenAI should produce .ogg natively (no ffmpeg)."""
+    out = tmp_path / "speech.ogg"
+
+    monkeypatch.setenv("HERMES_SESSION_PLATFORM", "matrix")
+    monkeypatch.setattr(tts_tool, "_load_tts_config", lambda: {"provider": "openai"})
+    monkeypatch.setattr(tts_tool, "_import_openai_client", lambda: object())
+    monkeypatch.setattr(tts_tool, "_generate_openai_tts", _write_elevenlabs_output)
+
+    result = json.loads(tts_tool.text_to_speech_tool("hello", output_path=str(out)))
+
+    assert result["success"] is True
+    assert result["file_path"] == str(out)
+    assert result["voice_compatible"] is True
+    assert "audio_as_voice" in result["media_tag"]
